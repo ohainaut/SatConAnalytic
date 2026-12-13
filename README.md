@@ -45,9 +45,9 @@ Instead of computing the position of each individual satellite, the constellatio
 
 The method is described in our paper "Analytical simulations of the effect of satellite constellations on optical and near-infrared observations," Bassa, Hainaut, Galadí-Enríquez (2022) A&A 657, A75, [ADS 2022A&A...657A..75B](https://ui.adsabs.harvard.edu/abs/2022A%26A...657A..75B/abstract) [DOI 10.1051/0004-6361/202142101](https://ui.adsabs.harvard.edu/link_gateway/2022A&A...657A..75B/doi:10.1051/0004-6361/202142101). Since version 2, the package also includes simulations of the sky background pollution, in terms of diffuse light and scattered light, as described in Hainaut 2025.
 
-A generic introduction to the issue of satellite constellations and their impact on astronomical observations is available on my [web](https://www.eso.org/~ohainaut/satellites).
+A generic introduction to the issue of satellite constellations and their impact on astronomical observations is available on my [web](https://ohainaut.github.io/satellites/) (now on github, the eso.org version is retired).
 
-The simulators (using an older version of the package) are also available as [web-tools](https://www.eso.org/~ohainaut/satellites/simulators.html).
+The some of simulators are also available as a standalone web-tool as satCon.html, below and [satCon](https://ohainaut.github.io/satellites/satCon.html).
 
 Jump to section [Script Usage](#Script-Usage) Script Usage for the simulator scripts.
 
@@ -605,6 +605,7 @@ The code is far from elegant, as I am learning Python on-the-fly... Please be co
 - `earthMap.py`: map of the Earth with number of satellites.
 
 - `skyBrightnessLib.py`: library for sky brightness calculations and conversions.
+- `satCon.html`: standalone javascript implementation. 
 
 ## Library
 
@@ -659,3 +660,5 @@ modelOneShell(self, AzEl,lat,
 ## Other implementation
 
 Another implementation of our analytical simulations is available at [Cees Bassa's](https://github.com/cbassa/satconsim) . 
+
+Some of the simulations are available in javascript in satCon.html.
