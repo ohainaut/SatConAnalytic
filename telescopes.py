@@ -160,16 +160,17 @@ def getTelescope(myargs):
           if myargs.__dict__[what] is not None:
                myTel.__dict__[what] = myargs.__dict__[what]
 
+
      if myargs.expt is not None:
           myTel.expt = float(myargs.expt)
      if myargs.fovl is not None:
           myTel.fovl = float(myargs.fovl)
-     if myargs.fovw is not None:
-          myTel.fovw = float(myargs.fovw)
+
 
      if myargs.fovw is not None:
           myTel.fovw = float(myargs.fovw)
-     else:
+
+     if myTel.fovw is None and myTel.fovl is not None:
           myTel.fovw = myTel.fovl * 1.
 
      for what in ['expt', 'fovl', 'magbloom', 'maglim', 'resol', 'trailf', 'lat']:

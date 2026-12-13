@@ -111,7 +111,7 @@ def create_argument_parser():
     parser.add_argument('-i','--instrument', 
                         help="Observatory: Name of the instrument")
     parser.add_argument('-M','--magSelect', default="all", 
-                        choices=['all', 'detected', 'oversaturated', 'notDetected'],
+                        choices=['all', 'detected', 'oversaturated', 'notDetected', 'terminator'],
                         help="selection on magnitude; default=all")
     
     # output type
@@ -160,6 +160,12 @@ def create_argument_parser():
 
     parser.add_argument('--pdf', action='store_true',
                         help="OUTPUT: output file in pdf (default is png)")
+
+    parser.add_argument('--magStat', action='store_true',
+                        help="OUTPUT: save magnitude statistics to a file")
+
+
+
     
     log.debug(f'Argument parser created with {len(parser._actions)} actions.')
     return parser
@@ -313,17 +319,29 @@ def main(args=None):
     mag550_max = -9999.
     amag=0.
 
+    # for magnitude distribution plot
+    distribution_magEff = []
+    distribution_nSat = []
+    distribution_AzEl = []
+
     # Scan the constellation shells
     for myShell in CONSTELLATIONS.shells:     
+
+        if myShell.inc > 90. and myShell.nPlane <=2:
+            log.info(f'skipping sun-synchronous shell {myShell.label} (inc={myShell.inc:.1f}d, nPl={myShell.nPlane})')
+            continue
+ 
+ 
         # keep the brightest and faintest satellite in the shells 
         mag550_min = min(mag550_min, myShell.mag550)
         mag550_max = max(mag550_max, myShell.mag550)
+
 
         # model the shell i
         densSi, veli, magi =  myShell.modelOneShell(AzEl,myTel.lat, sunAlpha,sunDelta )
 
         # out: 
-        # - ensSi:  density of illuminated satellites in the element 
+        # - densSi:  density of illuminated satellites in the element 
         #           (Nsat/sq.deg)
         # - veli:   velocity of satellites in the element (deg/sec)
         # - magi:   magnitude of satellites in the element 
@@ -346,6 +364,7 @@ def main(args=None):
                  # correct for trailing sat
         mageff_max = max(mageff_max,np.amax(mageffi))
         mageff_min = min(mageff_min,np.amin(mageffi))
+
 
 
         # all sat:
@@ -389,6 +408,24 @@ def main(args=None):
         nSat_element += nSat_elementi
 
         amag += np.average(magi[ densSi>0 ]) 
+
+        if myargs.magStat:
+            # keep track of the effective magnitude distribution:
+            distribution_magEff.append(mageffi[ densSi>0 ])
+            distribution_nSat.append(nSat_elementi[ densSi>0 ])
+            distribution_AzEl.append(AzEl[:, densSi>0])
+
+
+    if myargs.magStat:
+        # consolidate the distributions_ in a Table for output
+        # columns are: magEff, nSat, Az, El
+        distribution_magEff = np.concatenate(distribution_magEff)
+        distribution_nSat = np.concatenate(distribution_nSat)
+        distribution_AzEl = np.concatenate(distribution_AzEl, axis=1)
+        from astropy.table import Table
+        distribution_table = Table([distribution_magEff, distribution_nSat, distribution_AzEl[0], distribution_AzEl[1]], names=['magEff', 'nSat', 'Az', 'El'])
+        distribution_table.write('magEff_nSat_AzEl.csv', format='csv', overwrite=True)
+
 
     totalFlux = np.sum(totFlux_element)
     log.info(f'Total flux: {totalFlux:.2e} Wm-2')
@@ -457,6 +494,7 @@ def main(args=None):
     # Select effective densities depending on the requested output:
     #   ds: density of satellites;
     #   dv: density of satellite trails (i.e. density of satellites * velocity)
+    myMag = "all" if myargs.magSelect == "terminator" else myargs.magSelect
     ds, dv, selectionLab = cpLib.magSelect(myargs.magSelect, SIM, myTel)
 
 
@@ -526,7 +564,13 @@ def main(args=None):
                 log.info("...fraction of sky brightness")
                 myUnit = 'fraction of dark sky'
                 skyBrightness = skyLib.lambert_to_skyFraction(surfBrightness* 1e-9)  # convert from nanoLambert to fraction of sky brightness
-            
+
+                # # join AzEl and skyBrightness into a single table for output
+                # from astropy.table import Table
+                # AzEl_table = Table([AzEl[0].flatten(), AzEl[1].flatten(), skyBrightness.flatten()], names=['Az', 'El', 'SkyBrightness'])
+                # AzEl_table.write(outpath + outfileroot + '_AzElSkyBrightness.csv', format='csv', overwrite=True)
+
+
                 logDensity = cpLib.log10Sky( skyBrightness )  
 
                 barTicks, barTickLabels, logMinValue, logMaxValue = cpLib.setBarLim_standardLog(logDensity)                            
@@ -554,17 +598,19 @@ def main(args=None):
                     skyBrightness =  skyLib.lambert_to_luminance(surfBrightness) /1000.
                     #  1e-9L x 1e6 muCdm-2 -> ./1000.
 
+
                 elif myargs.unit == 'nanoLambert':
                     log.info("...nanoLambert")
                     myUnit = 'nL'
                     skyBrightness = surfBrightness
 
-
                 logDensity = cpLib.log10Sky( skyBrightness )  
                 barTicks, barTickLabels, logMinValue, logMaxValue = cpLib.setBarLim_standardLog(logDensity)                            
 
         barLabel = 'Surface brightness ['+ myUnit + ']'
-
+        ###OUT.cmap = 'Greys_r'
+        OUT.density = skyBrightness
+        OUT.logDensity = logDensity
         OUT.unit          = myUnit
         OUT.barLabel      = barLabel
         OUT.barTicks      = barTicks
@@ -578,6 +624,7 @@ def main(args=None):
     elif myargs.output == "skyDiffuse": 
 
         OUT = cpLib.output_skyDiffuse(myargs.unit, SIM.luminanceNotDet)
+        selectionLab  = f'Selection: non-Det. V$_{{eff}}$ > {myTel.maglim:.1f} '
 
     #--------------------------------------------------------------------------
     elif myargs.output == "losses":
@@ -589,9 +636,9 @@ def main(args=None):
 
         OUT = cpLib.output_losses( SIM, myTel)
         
-        selectionLab  = 'Selection: all satellites, scaled for losses. '
-        selectionLab += f'Detected: V$_{{eff}}$ < {myTel.maglim:.1f} '
-        selectionLab += f'Bleeding: V$_{{eff}}$ < {myTel.magbloom:.1f}'
+        selectionLab  = 'Selection: all, scaled for losses. '
+        selectionLab += f'Det.: V$_{{eff}}$ < {myTel.maglim:.1f} '
+        selectionLab += f'Satur.: V$_{{eff}}$ < {myTel.magbloom:.1f}'
 
 
         dens = OUT.density
@@ -657,7 +704,6 @@ def main(args=None):
     else:
         log.error(f'Invalid output type {myargs.output}')
         exit(1)
-
 
 
     pick_zenith = OUT.density[-1,0]
@@ -770,6 +816,7 @@ def main(args=None):
                 y = cpLib.put_labels(ax,x,y,dy,instrument_labels)
 
             if myargs.output in ['skyDiffuse']:
+                print('skyDiffuse: adding instrument labels', myTel.maglim)
                 if myTel.maglim > -9.:
                     y = cpLib.put_labels(ax,x,y,dy,
                         [f'Limiting magnitude: {myTel.maglim:.1f}'])
@@ -781,7 +828,7 @@ def main(args=None):
 
             x= -1.
             y= -1.
-            cpLib.azlab(ax,x,y,r'$\odot$ Sun:',size=14)
+            cpLib.azlab(ax,x,y,r'$\odot$ Sun:', fontsize=14, weight='bold')
             y -= dy
 
             y = cpLib.put_labels(ax,x,y,dy,
@@ -795,11 +842,14 @@ def main(args=None):
             #=== top right
             x=1.
             y=1.2
-            cpLib.azlab(ax,x,y,'Constellation:',size=14)
+            cpLib.azlab(ax,x,y,'Constellation:',fontsize=14, weight='bold')
             y -= dy
+
+            myName = "All" if myargs.constellations == "all" else CONSTELLATIONS.name
+
             y = cpLib.put_labels(ax,x,y,dy,
                 [f'Total {CONSTELLATIONS.totSat:.0f} sat.',
-                CONSTELLATIONS.name,
+                myName,
                 ]
                 )
 
@@ -809,33 +859,28 @@ def main(args=None):
             x = 1.
             y = -1.08 
             
-
-
             labels  = ["Sat. magnitudes: V$_{550km}=$" +\
-                    f'{mag550_min:3.1f}'] 
-
-            if myargs.output in ['losses', "trails", 'skyDiffuse']:
-                labels.append(
-                    "  V$_{sat}$"+f" in [{mag_max:.1f}, {mag_min:.1f}]" +
-                    "  V$_{eff}$"+ f" in [{mageff_max:.1f}, {mageff_min:.1f}]")
-            else:    
-                labels.append("  V$_{sat}$"+f" in [{mag_max:.1f}, {mag_min:.1f}]")
-
-
-            if myargs.output == "losses":
-                labels.append("Selection: all satellites, scaled for effect")
-                labels.append(
-                    f"Detected: V$_{{eff}}$ < {myTel.maglim:.1f} "+
-                    f"   Bleeding: V$_{{eff}}$ < {myTel.magbloom:.1f}")
-            elif myargs.magSelect in ["oversaturated", "detected", "notDetected"]  : # ie, not "all"
-                labels.append(selectionLab)
-
-
-            labels.append(f'Value at zenith: {cpLib.format_tick(pick_zenith)};'+
-                          f' at 30$^0$: {cpLib.format_tick(pick_sun30)} [{OUT.unit}]' )
+                    f'{mag550_min:3.1f}']
+            labels.append( "  V$_{sat}$"+f" in [{mag_max:.1f}, {mag_min:.1f}]" +
+                          "  V$_{eff}$"+ f" in [{mageff_max:.1f}, {mageff_min:.1f}] "   )
             
-    
+            labels.append(selectionLab)
+
             y = cpLib.put_labels(ax,x,y,dy,labels)
+
+            #===bottom right right
+            x = 1.1
+            y = -1.08 
+
+
+
+            labels = [f'Values',
+                    f'at zenith: {cpLib.format_tick(pick_zenith)}',
+                    f'at 30$^o$: {cpLib.format_tick(pick_sun30)}',
+                    f'[{OUT.unit}]' ]
+            y = cpLib.put_labels(ax,x,y,dy,labels)
+
+    
 
             
 
@@ -854,44 +899,60 @@ def main(args=None):
 
             if myargs.output == "effect":
                 myargs.magSelect = "all"
+
+            if myargs.magSelect == "terminator":
+                myargs.magSelect = "all"
+                terminator = True
+            else:
+                terminator = False # ( myargs.magSelect == "terminator" )
+
             log.info(f'Plotting dots, selection: {myargs.magSelect}')
 
             print(f'InDots: sunAlpha={sunAlpha:.2f}d, sunDelta={sunDelta:.2f}d, lat={myTel.lat:.2f}d, time={sunAlpha*240:.2f}s')
 
+
+            print(f'Constellations: {CONSTELLATIONS}')
+            # if myShell.inc > 90.:
+            #     log.info(f'skipping sun-synchronous shell {myShell.label} (inc={myShell.inc:.1f}d)')
+            #     continue
+    
+
             Sv = satDots.makeConstellationStatTable(CONSTELLATIONS, 
                                                     sunAlpha, sunDelta, 
                                                     myTel.lat, 
-                                                    sunAlpha*240)
+                                                    sunAlpha*240,
+                                                    terminator=terminator)
                                             # sunAlpha[deg]*240 = [s]
 
-            
+            if terminator:
+                myCol = "darkred" if myargs.output == "losses" else "white"
+                ax.scatter(Sv["Azr"],Sv["ZD"], s=Sv["dot"], c=myCol, alpha=.3)
+            else:
+                if myargs.magSelect == "all":
+                    # not illuminated in grey
+                    Si = Sv[  ~Sv["bIlluminated"] ]
+                    ax.scatter(Si["Azr"],Si["ZD"], s=Si["dot"], c="grey", alpha=.3)
+
+                Si = Sv[  Sv["bIlluminated"] ]
+                if myargs.magSelect in ["all",  "detected"] :
+                    # not-bright in yellow
+                    Sb = Si[ Si["mag"] >= 7 ]
+
+                    log.info(f'Plotting {len(Sb)} non-bright satellites (mag >= 7) in yellow')
+                    ax.scatter(Sb["Azr"],Sb["ZD"], s=Sb["dot"], 
+                            c="yellow", alpha=0.9)
 
 
-            if myargs.magSelect == "all":
-                # not illuminated in grey
-                Si = Sv[  ~Sv["bIlluminated"] ]
-                ax.scatter(Si["Azr"],Si["ZD"], s=Si["dot"], c="grey", alpha=.3)
 
-            Si = Sv[  Sv["bIlluminated"] ]
-            if myargs.magSelect in ["all",  "detected"] :
-                # not-bright in yellow
-                Sb = Si[ Si["mag"] >= 7 ]
+                if myargs.magSelect in ["all", "detected", "oversaturated"] :
+                    # bright in red
+                    Sb = Si[ Si["mag"] < 7 ]
+                    log.info(f'Plotting {len(Sb)} bright satellites (mag <7 ) in orange')
+                    ax.scatter(Sb["Azr"],Sb["ZD"], s=Sb["dot"], c="orange")
 
-                log.info(f'Plotting {len(Sb)} non-bright satellites (mag >= 7) in yellow')
-                ax.scatter(Sb["Azr"],Sb["ZD"], s=Sb["dot"], 
-                           c="yellow", alpha=0.9)
-
-
-
-            if myargs.magSelect in ["all", "detected", "oversaturated"] :
-                # bright in red
-                Sb = Si[ Si["mag"] < 7 ]
-                log.info(f'Plotting {len(Sb)} bright satellites (mag <7 ) in orange')
-                ax.scatter(Sb["Azr"],Sb["ZD"], s=Sb["dot"], c="orange")
-
-                Sb = Si[ Si["mag"] < 6 ]
-                log.info(f'Plotting {len(Sb)} bright satellites (mag < 6) in red')
-                ax.scatter(Sb["Azr"],Sb["ZD"], s=Sb["dot"], c="red")
+                    Sb = Si[ Si["mag"] < 6 ]
+                    log.info(f'Plotting {len(Sb)} bright satellites (mag < 6) in red')
+                    ax.scatter(Sb["Azr"],Sb["ZD"], s=Sb["dot"], c="red")
 
             for elev in almucantars:
                 counti = np.sum( (Sv["ZD"] < (90.-elev) ) & (Sv["bIlluminated"]) )
@@ -906,8 +967,10 @@ def main(args=None):
 
         if not myargs.noconan and not myargs.dots:
             # mark the position of the Zenith and of the 30deg elevation on the plot
-            ax.scatter(np.radians(AzEl[0, idx_30, idx_sunAz]), 90.-AzEl[1, idx_30, 
-            idx_sunAz], s=100, c="red", marker='*', edgecolors='k', linewidths=.5, label='Sun')
+            pass
+            #REMOVE_ME#
+            ax.scatter(np.radians(AzEl[0, idx_30, idx_sunAz]),      90.-AzEl[1, idx_30, idx_sunAz], s=100, c="red", marker='*', edgecolors='k', linewidths=.5, label='Sun')
+            #REMOVE_ME#
             ax.scatter(0., 0., s=100, c="red", marker='*', edgecolors='k', linewidths=.5, label='30$^o$')
 
 

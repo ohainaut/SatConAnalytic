@@ -19,8 +19,6 @@ import argparse
 import json
 
 import numpy as np
-import matplotlib
-matplotlib.use('Agg')  # to avoid Xdisplay issues in remote
 import matplotlib.pyplot as plt
 
 
@@ -52,7 +50,7 @@ def propagateTimeAnom(anom0, omega, times):
 #-----------------------------------------------------------------------------
 
 def propagateTimeNode(node0, times):
-    '''rotate the whole constellation (i.e. the Earth is rotatin under it)
+    '''rotate the whole constellation (i.e. the Earth is rotating under it)
     
     [rad], [s] -> [rad] '''
 
@@ -122,6 +120,9 @@ def illuminatedSat(xg, yg, zg, sunAlpha, sunDelta):
 def geoXYZToTopXYZ(latr, x,y,z ):
     '''Geoctentric xyz to topocentric Az,El'''
 
+    log.info(f'Observatory lat: {np.degrees(latr):.1f} deg')
+
+
     #- rotate to observatory latitude along axis y,
     #       and shift along z to the observatory
 
@@ -129,7 +130,7 @@ def geoXYZToTopXYZ(latr, x,y,z ):
     cosLatO = np.cos(latr)
 
     xo = x * sinLatO     - z * cosLatO
-    yo =              y
+    yo = y
     zo = x * cosLatO     + z * sinLatO - cCst.earthRadius  # <- shift z to observatory
     return xo, yo, zo
 #-----------------------------------------------------------------------------
@@ -151,9 +152,20 @@ def topoXYZToAzrZD(x,y,z, Delta=None):
 #-----------------------------------------------------------------------------
 #-----------------------------------------------------------------------------
 #-----------------------------------------------------------------------------
-def satMag(x,y,z, alt, mag550=cCst.mag550, Delta=None, Sun=None):
+def satMag(x,y,z, alt, mag550=None, Delta=None, Sun=None):
+    '''
+    x,y,z:  the position of the satellites
+    alt: altitude of the satellites (same for all)
+    mag550: magnitude at 550km
+    Delta: topocentric distance to the satellites, same size as x,y,z; if None, computed on the fly
+    Sun: position [X,Y,Z] of the Sun. If None, phase effect is not corrected for.
+    '''
     if Delta is None:
         Delta = topoXYZToDelta(x,y,z)
+
+    if mag550 is None:
+        mag550=cCst.mag550
+
 
     #== Photometry
     Airm = Delta/alt     # airmass (not 1/cos, for extreme values)
@@ -176,7 +188,12 @@ def satMag(x,y,z, alt, mag550=cCst.mag550, Delta=None, Sun=None):
 def magToDotSize(  mag  ):
     '''scale magnitude into a matplotlib dot size'''
 
-    return  0.25*(11.-mag )**3 # size of the dot
+    if len(mag) == 0:
+        return np.array([])
+
+    magmin = min(4., int(min(mag))-1.)
+
+    return  0.25*(7+magmin-mag )**3 # size of the dot
 
 #-----------------------------------------------------------------------------
 def plot_elevMag(ax, Sv):
@@ -199,7 +216,9 @@ def plot_elevMag(ax, Sv):
     ax.scatter(Sb["ZD"], Sb["mag"], s=Sb["dot"], 
                 color="r", alpha=0.8,
                 zorder=20)
-    ax.set_ylim(12,4)
+    
+    ymin = min(4., int(np.min(Sv["mag"])-0.5))
+    ax.set_ylim(12,ymin)
 
     sHist = axH.hist( Sv["ZD"],
                     range=(0,90),
@@ -214,7 +233,7 @@ def plot_elevMag(ax, Sv):
                     alpha=0.25,
                     zorder=30)
     ax.set_xticks( np.arange(0.,91,30.))
-    ax.set_yticks( np.arange( 4., 13))
+    ax.set_yticks( np.arange( ymin, 13))
     ax.set_xlabel("Zenithal Distance [deg]")
     ax.set_ylabel("Mag")
     axH.set_label("Count")
@@ -250,13 +269,14 @@ def plot_legendMag(ax, minMag=5,maxMag=11.1):
                    labelbottom=False, labelleft=False)
 
 #-----------------------------------------------------------------------------
-def makeConstellationStatTable(CONSTELLATIONS, sunAlpha, sunDelta, lat, times, anom0=0.):
+def makeConstellationStatTable(CONSTELLATIONS, sunAlpha, sunDelta, lat, times, anom0=0., terminator=None):
     '''
     IN
         CONSTELLATIONS: constellationS object,
         sunAlpha, sunDelta:  [deg]
         lat: [deg]
         times: in [s]
+        anom0: an additional initial anomaly, added to all.
 
     OUT
         Sv: Table with only the observable satellites (zt>0)
@@ -274,7 +294,7 @@ def makeConstellationStatTable(CONSTELLATIONS, sunAlpha, sunDelta, lat, times, a
     slowSatRev =   30.  # slow down the sat revolution for smoother animation
                     # 100 is about right for visualization when stopping rotation (slowEarthRot=100000000)
                     # 30 is OK when the Earth is not slowed.
-    slowEarthRot = 1.  # slow down the Earth rotation for smoother animation
+    slowEarthRot = 10.  # slow down the Earth rotation for smoother animation
 
 
 
@@ -282,12 +302,19 @@ def makeConstellationStatTable(CONSTELLATIONS, sunAlpha, sunDelta, lat, times, a
     CONSTELLATIONS.Table = vstack(
         [ myShell.orbitalElementsTable() for myShell in CONSTELLATIONS.shells]
     )
+
     log.info(f'check: {len(CONSTELLATIONS.Table)} lines, totSat = {CONSTELLATIONS.totSat}')
-    SAT = CONSTELLATIONS.Table
+
+    if terminator:
+        log.info(f'Only sunSync terminator satellites (inc>90, nPl<=2) are selected')
+        SAT = CONSTELLATIONS.Table[ (CONSTELLATIONS.Table["inc"] > np.pi/2.) & (CONSTELLATIONS.Table["nPlane"] <= 2)]
+    else:
+        SAT = CONSTELLATIONS.Table
+
+    log.info(f'check: {len(SAT)} lines, totSat = {len(CONSTELLATIONS.Table)}')
 
 
     log.info(f'Mag at 550km: mean={np.mean(SAT["mag550"]):.1f}')
-
     # revolution of the sat
 
     if 1: # propagate the satellites on their orbits and the Earth rotation
@@ -300,6 +327,7 @@ def makeConstellationStatTable(CONSTELLATIONS, sunAlpha, sunDelta, lat, times, a
 
     SAT["latr"],SAT["longr"] = elementsToLongLat(SAT["noder"], SAT["inc"], SAT["anomr"])
     SAT["xg"],SAT["yg"],SAT["zg"]   = LongLatToGeoXYZ(SAT["alt"], SAT['latr'], SAT["longr"])
+       # xg,yg,zg: geocentric rectangular coordinates of the satellites
     SAT["bIlluminated"] = illuminatedSat(SAT["xg"],SAT["yg"],SAT["zg"], sunAlpha, sunDelta)
 
 
@@ -309,7 +337,8 @@ def makeConstellationStatTable(CONSTELLATIONS, sunAlpha, sunDelta, lat, times, a
         plt.scatter(np.degrees(SAT["longr"]), np.degrees(SAT["latr"]), c=Ill, s=1, alpha=0.5)
         plt.scatter(sunAlpha,sunDelta,c='r',s=100)
         plt.scatter(0.,lat,c='k',s=100)
-        plt.show()
+        print('***Geocentric map of the illuminated satellites***')
+        plt.show(block=True)
 
     # intermediate plot - 3d map of the illum satellites
     if 0:
@@ -317,11 +346,14 @@ def makeConstellationStatTable(CONSTELLATIONS, sunAlpha, sunDelta, lat, times, a
         fig = plt.figure()
         ax = fig.add_subplot(111, projection='3d')
         ax.scatter(SAT["xg"],SAT["yg"],SAT["zg"], s=1, c=Ill )
-        plt.show()
+        print('***Geocentric position of illuminated satellites***')
+        plt.show(block=True)
 
 
     SAT["xt"],SAT["yt"],SAT["zt"]  = geoXYZToTopXYZ(np.radians(lat),
                                                     SAT["xg"],SAT["yg"],SAT["zg"])
+       # xt,yt,zt: topocentric rectangular coordinates of the satellites
+
     SAT["bVis"] = SAT["zt"] > 0 # observability
 
     # intermediate plot - 3d map of the observable satellites
@@ -329,13 +361,17 @@ def makeConstellationStatTable(CONSTELLATIONS, sunAlpha, sunDelta, lat, times, a
         fig = plt.figure()
         ax = fig.add_subplot(111, projection='3d')
         ax.scatter(SAT["xt"],SAT["yt"],SAT["zt"], s=1, c=SAT["bVis"] )
-        plt.show()
+        print('***Topocentric position of visible satellites***')
+        plt.show(block=True)
 
 
 
     # Select only observable sat
     Sv = SAT[ SAT["bVis"] ]
     log.info(f'Select Visible: {len(SAT)} -> {len(Sv)}')
+
+    if len(Sv) == 0:
+        log.warning('No visible satellites')
 
     # illuminated satellites
     Sv["bIlluminated"] =illuminatedSat(Sv["xg"],Sv["yg"],Sv["zg"], sunAlpha, sunDelta) 
@@ -465,18 +501,7 @@ def main(args=None):
     # zobs = cCst.earthRadius * np.sin(np.radians(myTel.lat))
 
 
-    #==SATELLITES
-
-    Sv = makeConstellationStatTable(CONSTELLATIONS, sunAlpha, sunDelta, 
-                                    myTel.lat, times)
-    # SV is the table with only the observable satellites
-
-    Sd = Sv[  ~Sv["bIlluminated"] ] # Dark
-    Si = Sv[  Sv["bIlluminated"] ] # illuminated
-    Sf = Si[ Si["mag"] >= 7 ] # faint
-    Sb = Si[ Si["mag"] < 7 ]  # bright
-
-
+    # Plot
 
     fig = plt.figure(figsize=(12,8))
     axTitle  = fig.add_subplot(4,2,1)  # just the title and labels
@@ -486,7 +511,6 @@ def main(args=None):
     axPol    = fig.add_subplot(2,2,3, projection='polar')  # top polar view
     axHist   = fig.add_subplot(2,2,2)  # histogram
 
-
     hlimkm = 4000. # km;   limits for the side view
     #- prepare the limb of the Earth for plots.
     wi = np.radians(np.linspace(0,360,360, endpoint=False))
@@ -495,10 +519,6 @@ def main(args=None):
 
     # NS
     axNS.set( aspect='equal')
-    for S, col in zip( [Sd, Sf, Sb], ['k', 'orange', 'red']):
-        if len(S) > 0:
-            axNS.scatter(S["zt"],S["xt"], 
-                     s=S["dot"], c=col, alpha=0.3)
     axNS.set_ylim(hlimkm,-hlimkm) ## corr Apr14## North is negagive /up 
     axNS.set_xlim(-300,1800)
     axNS.plot(yearth,xearth,c='b')
@@ -506,41 +526,11 @@ def main(args=None):
 
     # EW
     axW.set( aspect='equal')
-    for S, col in zip( [Sd, Sf, Sb], ['k', 'orange', 'red']):
-        if len(S) > 0:
-            axW.scatter(S["yt"],S["zt"], 
-                     s=S["dot"], c=col, alpha=0.3)
+
     axW.set_xlim(-hlimkm,hlimkm) ## 
     axW.set_ylim(-300,1800)
     axW.plot(xearth,yearth,c='b')
     axW.scatter(0.,0.,s=30,c='b')
-
-
-    if 1:
-
-        cpLib.initPolPlot(axPol)
-        axPol.set_facecolor( cpLib.get_skyColor(sunElev) )
-
-        log.debug(f'total: {len(Sv)}')
-
-        # non-illuminated satellites
-        if myargs.magSelect == "all":
-            Sd = Sv[  ~Sv["bIlluminated"] ]
-            log.info(f"dark: {len(Sd)}")
-            axPol.scatter(Sd["Azr"],Sd["ZD"], s=Sd["dot"], 
-                          c="grey", alpha=.5)
-
-        Si = Sv[  Sv["bIlluminated"] ]
-        log.info(f"illuminated: {len(Si)}")
-        if myargs.magSelect in ["all",  "detected"] :
-            Sb = Si[ Si["mag"] >= 7 ]
-            log.info(f"faint: {len(Sb)}")
-            axPol.scatter(Si["Azr"],Si["ZD"], s=Si["dot"], c="orange")
-
-        if myargs.magSelect in ["all", "detected", "oversaturated"] :
-            Sb = Si[ Si["mag"] < 7 ]
-            log.info(f"bright: {len(Sb)}")
-            axPol.scatter(Sb["Azr"],Sb["ZD"], s=Sb["dot"], c="red")
 
 
     # TITLE
@@ -564,13 +554,69 @@ def main(args=None):
 
     axTitle.text(x,y,'Constellation:')
     y -= dy
-    axTitle.text(x,y,f'{" ".join(CONSTELLATIONS.name.split("\n"))} ')
+    #axTitle.text(x,y,f'{" ".join(CONSTELLATIONS.name.split("\n"))} ')
     y -= dy
     axTitle.text(x,y, f'Total {CONSTELLATIONS.totSat:.0f} sat.')
- 
 
     plot_legendMag(axLegend)
-    plot_elevMag(axHist, Sv)
+
+    #==SATELLITES
+
+    Sv = makeConstellationStatTable(CONSTELLATIONS, sunAlpha, sunDelta, 
+                                    myTel.lat, times)
+    # SV is the table with only the observable satellites
+
+    if len(Sv) > 0:
+
+        Sd = Sv[  ~Sv["bIlluminated"] ] # Dark
+        Si = Sv[  Sv["bIlluminated"] ] # illuminated
+        Sf = Si[ Si["mag"] >= 7 ] # faint
+        Sb = Si[ Si["mag"] < 7 ]  # bright
+
+        Sv['Az'] = np.degrees(Sv['Azr'])
+        Sv.write("satellites_RO.csv", format="csv", overwrite=True)
+
+        for S, col in zip( [Sd, Sf, Sb], ['k', 'orange', 'red']):
+            if len(S) > 0:
+                axNS.scatter(S["zt"],S["xt"], 
+                        s=S["dot"], c=col, alpha=0.3)
+
+        for S, col in zip( [Sd, Sf, Sb], ['k', 'orange', 'red']):
+            if len(S) > 0:
+                axW.scatter(S["yt"],S["zt"], 
+                        s=S["dot"], c=col, alpha=0.3)
+
+
+        cpLib.initPolPlot(axPol)
+        axPol.set_facecolor( cpLib.get_skyColor(sunElev) )
+
+        log.debug(f'total: {len(Sv)}')
+
+        # non-illuminated satellites
+        if myargs.magSelect in ["all"]:
+            Sd = Sv[  ~Sv["bIlluminated"] ]
+            log.info(f"dark: {len(Sd)}")
+            axPol.scatter(Sd["Azr"],Sd["ZD"], s=Sd["dot"], 
+                          c="grey", alpha=.5)
+
+        Si = Sv[  Sv["bIlluminated"] ]
+        log.info(f"illuminated: {len(Si)}")
+        if myargs.magSelect in ["all",  "detected"] :
+            Sb = Si[ Si["mag"] >= 7 ]
+            log.info(f"faint: {len(Sb)}")
+            axPol.scatter(Si["Azr"],Si["ZD"], s=Si["dot"], c="orange")
+
+        if myargs.magSelect in ["all", "detected", "oversaturated"] :
+            Sb = Si[ Si["mag"] < 7 ]
+            log.info(f"bright: {len(Sb)}")
+            axPol.scatter(Sb["Azr"],Sb["ZD"], s=Sb["dot"], c="red")
+
+
+        plot_elevMag(axHist, Sv)
+
+
+
+
 
     #fig.tight_layout()
     plt.savefig(f'w.png')

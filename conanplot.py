@@ -123,9 +123,13 @@ def initPolPlot(ax):
     
     plt.rcParams.update({'font.size': 15})
     ax.set_theta_zero_location('N')  
+    #REMOVE_ME#
     ax.set_rticks([30,60,70,80,90])
+    ax.set_rticks([90])
     ax.set_yticklabels([])
+    #REMOVE_ME#   ax.set_xticks([])
     ax.set_xticks(np.radians(range(0,360,90)))
+    #REMOVE_ME#
     ax.set_xticklabels(['N','E','S','W'])
     ax.set_rlim(0.,90)
     #ax.set_facecolor("k")
@@ -313,7 +317,8 @@ def getBarLim(logDensity):
         logMaxValue = 0.9
     else:
         logMinValue =  np.amin(logDensity[logDensity > -998])
-        logMaxValue =  np.amax(logDensity[logDensity > -998])
+        #logMaxValue =  np.amax(logDensity[logDensity > -998])
+        logMaxValue =  np.percentile(logDensity[logDensity > -998], 99)
 
     return logMinValue, logMaxValue
 
@@ -444,6 +449,8 @@ def azlab(ax,x,y,lab, **kwargs):
         halig = 'left'
     elif x == 0:
         halig = 'center'
+    elif x > 1.05:
+        halig = 'left'
     else:
         halig = 'right'
 
@@ -528,11 +535,11 @@ def magSelect(magSelect, sim, myTel):
         selectionLab = f'Selection: V$_{{eff}}$ > {myTel.maglim:.1f}'
         log.debug(f'Mag: selected non-detected: V_eff > {myTel.maglim:.1f}')
 
-    elif magSelect == 'all':
+    elif magSelect in ['all', 'terminator']:
         ds = sim.satAll
         dv = sim.velAll
         selectionLab = 'Selection: all satellites'
-        log.debug('Mag: selected all satellites')
+        log.info('Mag: selected all satellites')
 
     else:
         log.error(f'invalid mode {magSelect}')
@@ -712,18 +719,30 @@ def output_losses(sim, myTel, **_):
     dens = ds * myTel.fovl * myTel.fovw + dv * myTel.fovl * myTel.expt
     logDensity = log10Sky(dens)
 
-    linTicks = np.array([0.0005, 0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.])
+
+    localMax = 0 #-1 #0. # will truncate above
+
+    linTicks = np.array([0.0005, 0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1., 2., 5., 10., 20., 50., 100., 200., 500., 1000.])
+
+    linTicks = linTicks[linTicks <= 10.**localMax]
 
     return SIM_CONVERSION_OUT(
         density       = dens,
         logDensity    = logDensity,
         title         = "Fraction of FoV lost",
+        #title         = "Contaminated spaxel fraction",
+        #title         = "Contaminated fibre fraction",
+        ##title         = "Satellites per fibre",
         unit          = "Fraction lost",
+        #unit          = "Contaminated fraction",
+        #unit          = "Sat./fibre",
         barLabel      = "Fraction of FoV lost",
+        #barLabel      = "Contaminated fraction",
+        ##barLabel      = "Satellites per fibre",
         barTicks      = np.log10(linTicks),
         barTickLabels = ["{:.2g}".format(x) for x in linTicks],
         logMinValue   = -3.5,
-        logMaxValue   = 0.,
+        logMaxValue   = localMax,
         cmap          = gyrd,  # use the custom colormap for losses
     )
 
