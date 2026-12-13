@@ -384,7 +384,7 @@ def main(args=None):
     print('>>>SatConAnalytic: Planning<<<')
     
     #----- config
-    step = 1# 0.1 # hour
+    step = 0.25 # 0.1 # hour
     #outpath = "/home/ohainaut/public_html/outsideWorld/"
     outpath = "./"
     

@@ -769,22 +769,22 @@
             "todayHigh1" : {
                 "label" : "U-LEO1",
                 "totSat": 1110 ,
-                "nPlane": 60,
-                "nSat"  : 10,
+                "nPlane": 111,
+                "nSat"  : 1,
                 "inc"   : 70.0,
                 "alt"   : 1055.0}, 
             "todayHigh2" : {
                 "label" : "U-LEO2",
                 "totSat": 1110 ,
-                "nPlane": 60,
-                "nSat"  : 20,
+                "nPlane": 111,
+                "nSat"  : 1,
                 "inc"   : 60.0,
                 "alt"   : 1055.0},
             "todayLow" : {
                 "label" :  "L-LEO",
                 "totSat": 505,
                 "nPlane": 50,
-                "nSat"  : 10,
+                "nSat"  : 9999,
                 "inc"   : 60.0,
                 "alt"   : 505.0}
         }
@@ -825,7 +825,7 @@
     },
     {
         "name" : "Starlink and ONEWEB 2024-Nov",
-        "code" : "TODAYconst",
+        "code" : "2024const",
         "shells" : {
             "todaySL" : {
                 "label" :  "SL"  ,
@@ -841,6 +841,42 @@
                 "nSat"  : 49,
                 "inc"   : 87.9,
                 "alt"   : 1200.0}
+        }
+    },
+    {
+        "name" : "Starlink and ONEWEB 2026-May",
+        "code" : "TODAYconst",
+        "source": "https://planet4589.org/space/con/star/stats.html",
+        "shells" : {
+            "todaySL1" : {
+                "label" :  "SLGen1"  ,
+                "totSat": 3304,
+                "nPlane": 72,
+                "nSat"  : 22,
+                "inc"   : 53.0,
+                "alt"   : 550.0},   
+            "todaySL2" : {
+                "label" :  "SLGen2"  ,
+                "totSat": 7383,
+                "nPlane": 72,
+                "nSat"  : 22,
+                "inc"   : 53.0,
+                "alt"   : 350.0},   
+            "todayOW" : {
+                "label" :  "OW2 A",
+                "totSat": 650,
+                "nPlane": 36,
+                "nSat"  : 49,
+                "inc"   : 87.9,
+                "alt"   : 1200.0},
+            "todayAK" : {
+                "label" :"AK.2",
+                "totSat": 450,
+                "nPlane": 36,
+                "nSat"  : 36,
+                "inc"   : 42.0,
+                "alt"   : 610.0}
+
         }
     },
     {
@@ -930,9 +966,9 @@
         }
     },
     {
-        "name" : "SunLight",
+        "name" : "ReflectOrbital_2027",
         "comment" : "Sun as a service",
-        "code" : "ReflectOrbital_2027",
+        "code" : "RO27",
         "shells" : {
             "ast" : {
                 "label" :"Sun",
@@ -946,9 +982,9 @@
         }
     },
     {
-        "name" : "SunLightFull",
+        "name" : "ReflectOrbital_2030",
         "comment" : "Sun as a service",
-        "code" : "ReflectOrbital_2030",
+        "code" : "RO30",
         "shells" : {
             "ast1" : {
                 "label" :"Sun",
@@ -980,14 +1016,14 @@
         }
     },
     {
-        "name" : "SunLightHuge",
+        "name" : "RO35",
         "comment" : "Sun as a service",
         "code" : "ReflectOrbital_2035",
         "shells" : {
             "ast1" : {
                 "label" :"Sun",
                 "totSat": 20000,
-                "nPlane": 50,
+                "nPlane": 500,
                 "nSat"  : 0,
                 "inc"   : 55.0,
                 "alt"   : 600.0,
@@ -1005,7 +1041,7 @@
             "ast3" : {
                 "label" :"Sun",
                 "totSat": 15000,
-                "nPlane": 50,
+                "nPlane": 500,
                 "nSat"  : 0,
                 "inc"   : 55.0,
                 "alt"   : 650.0,
@@ -1027,6 +1063,276 @@
                 "alt"   : 5500000.0,
                 "mag550": 7.0
             }
+        }
+    },
+        {
+        "name": "SpaceX Orbital Data Centers",
+        "comment": "(1000000 satellites planned, 0 up, 0 operational) 2026 -",
+        "code": "SXODC",
+        "shells": {
+            "csxodc10leoashell130deg": {
+                "label": "SXODC.LEO-A Shell 1 (30 deg)",
+                "totSat": 15165,
+                "nPlane": 337,
+                "nSat": 45,
+                "inc": 30.0,
+                "alt": 400.0
+            },
+            "csxodc20leoashell230deg": {
+                "label": "SXODC.LEO-A Shell 2 (30 deg)",
+                "totSat": 15165,
+                "nPlane": 337,
+                "nSat": 45,
+                "inc": 30.0,
+                "alt": 450.0
+            },
+            "csxodc30leoashell330deg": {
+                "label": "SXODC.LEO-A Shell 3 (30 deg)",
+                "totSat": 15165,
+                "nPlane": 337,
+                "nSat": 45,
+                "inc": 30.0,
+                "alt": 500.0
+            },
+            "csxodc40leoashell430deg": {
+                "label": "SXODC.LEO-A Shell 4 (30 deg)",
+                "totSat": 15165,
+                "nPlane": 337,
+                "nSat": 45,
+                "inc": 30.0,
+                "alt": 550.0
+            },
+            "csxodc50leoashell530deg": {
+                "label": "SXODC.LEO-A Shell 5 (30 deg)",
+                "totSat": 15165,
+                "nPlane": 337,
+                "nSat": 45,
+                "inc": 30.0,
+                "alt": 600.0
+            },
+            "csxodc60leoashell630deg": {
+                "label": "SXODC.LEO-A Shell 6 (30 deg)",
+                "totSat": 15165,
+                "nPlane": 337,
+                "nSat": 45,
+                "inc": 30.0,
+                "alt": 900.0
+            },
+            "csxodc70leoashell730deg": {
+                "label": "SXODC.LEO-A Shell 7 (30 deg)",
+                "totSat": 15165,
+                "nPlane": 337,
+                "nSat": 45,
+                "inc": 30.0,
+                "alt": 950.0
+            },
+            "csxodc80leoashell830deg": {
+                "label": "SXODC.LEO-A Shell 8 (30 deg)",
+                "totSat": 15165,
+                "nPlane": 337,
+                "nSat": 45,
+                "inc": 30.0,
+                "alt": 1000.0
+            },
+            "csxodc90leoashell930deg": {
+                "label": "SXODC.LEO-A Shell 9 (30 deg)",
+                "totSat": 15165,
+                "nPlane": 337,
+                "nSat": 45,
+                "inc": 30.0,
+                "alt": 1050.0
+            },
+            "csxodc100leoashell1030deg": {
+                "label": "SXODC.LEO-A Shell 10 (30 deg)",
+                "totSat": 15165,
+                "nPlane": 337,
+                "nSat": 45,
+                "inc": 30.0,
+                "alt": 1100.0
+            },
+            "csxodc110leoashell1130deg": {
+                "label": "SXODC.LEO-A Shell 11 (30 deg)",
+                "totSat": 25,
+                "nPlane": 25,
+                "nSat": 1,
+                "inc": 30.0,
+                "alt": 1200.0
+            },
+            "csxodc120leoashell1230deg": {
+                "label": "SXODC.LEO-A Shell 12 (30 deg)",
+                "totSat": 15165,
+                "nPlane": 337,
+                "nSat": 45,
+                "inc": 30.0,
+                "alt": 1900.0
+            },
+            "csxodc130leoashell1330deg": {
+                "label": "SXODC.LEO-A Shell 13 (30 deg)",
+                "totSat": 15165,
+                "nPlane": 337,
+                "nSat": 45,
+                "inc": 30.0,
+                "alt": 1950.0
+            },
+            "csxodc140leoashell1430deg": {
+                "label": "SXODC.LEO-A Shell 14 (30 deg)",
+                "totSat": 15165,
+                "nPlane": 337,
+                "nSat": 45,
+                "inc": 30.0,
+                "alt": 2000.0
+            },
+            "csxodc150leoashell1530deg": {
+                "label": "SXODC.LEO-A Shell 15 (30 deg)",
+                "totSat": 15165,
+                "nPlane": 337,
+                "nSat": 45,
+                "inc": 30.0,
+                "alt": 2050.0
+            },
+            "csxodc160leoashell1630deg": {
+                "label": "SXODC.LEO-A Shell 16 (30 deg)",
+                "totSat": 15165,
+                "nPlane": 337,
+                "nSat": 45,
+                "inc": 30.0,
+                "alt": 2100.0
+            },
+            "csxodc170ssoshell1797deg": {
+                "label": "SXODC.SSO Shell 17 (97 deg)",
+                "totSat": 51500,
+                "nPlane": 1030,
+                "nSat": 50,
+                "inc": 97.4,
+                "alt": 400.0
+            },
+            "csxodc180ssoshell1897deg": {
+                "label": "SXODC.SSO Shell 18 (97 deg)",
+                "totSat": 51500,
+                "nPlane": 1030,
+                "nSat": 50,
+                "inc": 97.4,
+                "alt": 450.0
+            },
+            "csxodc190ssoshell1997deg": {
+                "label": "SXODC.SSO Shell 19 (97 deg)",
+                "totSat": 51500,
+                "nPlane": 1030,
+                "nSat": 50,
+                "inc": 97.4,
+                "alt": 500.0
+            },
+            "csxodc200ssoshell2097deg": {
+                "label": "SXODC.SSO Shell 20 (97 deg)",
+                "totSat": 51500,
+                "nPlane": 1030,
+                "nSat": 50,
+                "inc": 97.4,
+                "alt": 550.0
+            },
+            "csxodc210ssoshell2197deg": {
+                "label": "SXODC.SSO Shell 21 (97 deg)",
+                "totSat": 51500,
+                "nPlane": 1030,
+                "nSat": 50,
+                "inc": 97.4,
+                "alt": 600.0
+            },
+            "csxodc220ssoshell2299deg": {
+                "label": "SXODC.SSO Shell 22 (99 deg)",
+                "totSat": 51500,
+                "nPlane": 1030,
+                "nSat": 50,
+                "inc": 99.5,
+                "alt": 900.0
+            },
+            "csxodc230ssoshell2399deg": {
+                "label": "SXODC.SSO Shell 23 (99 deg)",
+                "totSat": 51500,
+                "nPlane": 1030,
+                "nSat": 50,
+                "inc": 99.5,
+                "alt": 950.0
+            },
+            "csxodc240ssoshell2499deg": {
+                "label": "SXODC.SSO Shell 24 (99 deg)",
+                "totSat": 51500,
+                "nPlane": 1030,
+                "nSat": 50,
+                "inc": 99.5,
+                "alt": 1000.0
+            },
+            "csxodc250ssoshell2599deg": {
+                "label": "SXODC.SSO Shell 25 (99 deg)",
+                "totSat": 51500,
+                "nPlane": 1030,
+                "nSat": 50,
+                "inc": 99.5,
+                "alt": 1050.0
+            },
+            "csxodc260ssoshell2699deg": {
+                "label": "SXODC.SSO Shell 26 (99 deg)",
+                "totSat": 51500,
+                "nPlane": 1030,
+                "nSat": 50,
+                "inc": 99.5,
+                "alt": 1100.0
+            },
+            "csxodc270ssoshell27104deg": {
+                "label": "SXODC.SSO Shell 27 (104 deg)",
+                "totSat": 51500,
+                "nPlane": 103,
+                "nSat": 500,
+                "inc": 104.9,
+                "alt": 1900.0
+            },
+            "csxodc280ssoshell28104deg": {
+                "label": "SXODC.SSO Shell 28 (104 deg)",
+                "totSat": 51500,
+                "nPlane": 103,
+                "nSat": 500,
+                "inc": 104.9,
+                "alt": 1950.0
+            },
+            "csxodc290ssoshell29104deg": {
+                "label": "SXODC.SSO Shell 29 (104 deg)",
+                "totSat": 51500,
+                "nPlane": 103,
+                "nSat": 500,
+                "inc": 104.9,
+                "alt": 2000.0
+            },
+            "csxodc300ssoshell30104deg": {
+                "label": "SXODC.SSO Shell 30 (104 deg)",
+                "totSat": 51500,
+                "nPlane": 103,
+                "nSat": 500,
+                "inc": 104.9,
+                "alt": 2050.0
+            },
+            "csxodc310ssoshell31104deg": {
+                "label": "SXODC.SSO Shell 31 (104 deg)",
+                "totSat": 51500,
+                "nPlane": 103,
+                "nSat": 500,
+                "inc": 104.9,
+                "alt": 2100.0
+            }
+        },
+        "total": {
+            "layer": "TOTAL",
+            "subshell": "",
+            "layer_name": "",
+            "alt": null,
+            "inc": null,
+            "nPlane": null,
+            "nSat": null,
+            "sats_on_station_subshell": 0,
+            "sats_on_station_layer": 0,
+            "sats_off_station": 0,
+            "sats_down": 0,
+            "total_sats_launched": 1000000,
+            "total_sats_planned": null
         }
     }
 ]

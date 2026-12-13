@@ -58,6 +58,7 @@ def findConstellations(constellationsll, constFile="constellations.json"):
             print(f'  {c}: {metaConstellations[c]}')
             
         exit(0)
+     
     elif constellationsll in metaConstellations:
         constellationsll = metaConstellations[constellationsll]
     else:
@@ -91,16 +92,43 @@ def readConstellationFile(myFile):
 #----------------------------------------------------------------------------
 class OneShell():
      '''define a single shell'''
+
+     RANDOM = False
+
      def __init__(self, oneShellJS) -> None:
 
           for x in list(oneShellJS):
               self.__dict__[x] = oneShellJS[x]
+
+
+          # deal with empty or missing parameters
+          if not hasattr(self, 'totSat') or self.totSat is None or self.totSat <= 0:
+               log.error(f'Constellation {self} has no total satellite count')
+               return None
+
+          if not hasattr(self, 'nPlane') or self.nPlane is None or self.nPlane <= 0:
+               if self.inc > 90.0:
+                    self.nPlane = 2
+               elif self.totSat > 1000:
+                    self.nPlane = self.totSat // 100
+               else:
+                    self.nPlane = 1
+               log.warning(f'Constellation {self} has no number of planes - assuming {self.nPlane}')
+
 
           self.nSat = int( self.totSat / self.nPlane + 0.5)
           # original number nSat is not reliable.
 
           if not hasattr(self, 'mag550'):
                self.mag550 = cCst.mag550
+
+
+          # detect sun-synchronous terminator shells, and set RAAN accordingly
+          if not hasattr(self, 'raan'):
+               if self.nPlane <= 2 and self.inc > 90.0:
+                    self.raan = 90.0
+               else:
+                    self.raan = np.random.uniform(-180, 180) if self.RANDOM else 0.
 
 
      def __repr__(self):
@@ -111,7 +139,7 @@ class OneShell():
           '''create the orbital element table for each sat in the shell
           
           'anom0' : anomaly at t0 [rad],
-          'node0' : asce.node [rad],
+          'node0' : asce.node [rad] aka RAAN
           'inc'   : inclination [rad],
           'alt'   : altitude [km],
           'omega' : angular velocity [rad/s],
@@ -119,7 +147,7 @@ class OneShell():
           '''
 
           # node = ascending nodes of the planes
-          nodes =  np.linspace(0.,360., self.nPlane, endpoint=False) # [deg]
+          nodes =  np.linspace(0.,360., self.nPlane, endpoint=False)+ self.raan  # [deg]
           satAnom0 = np.array([0.])  #- initialize some empty vectors
           satNode0 = np.array([0.])
           satInc   = np.array([0.])
@@ -128,11 +156,12 @@ class OneShell():
 
 
           # create the planes
-          for inode, node in enumerate(nodes): # cretes the various planes
+          for node in nodes: # cretes the various planes
 
-
-               wsatAnom0 = np.linspace(0.,360., self.nSat, endpoint=False) + (20*inode)%(360./self.nSat)
+               wsatAnom0 = np.linspace(0.,360., self.nSat, endpoint=False)
+               if self.RANDOM: wsatAnom0 -= np.random.uniform(-180, 180)
                     # +: so they don't all start at the same place
+                    # [deg]
 
                wsatInc    = np.full_like(wsatAnom0, self.inc) # [deg]
                wsatNode0  = np.full_like(wsatAnom0, node) # [deg]
@@ -147,17 +176,19 @@ class OneShell():
                satAlt    = np.concatenate([satAlt,    wsatAlt])                    # [km]
                satomega  = np.concatenate([satomega,  wsatomega])                  # [RADIANS/s]
 
-
           self.Table = Table(
                {'anom0' : satAnom0,
                 'node0' : satNode0,
                 'inc'   : satInc,
                 'alt'   : satAlt,
                 'omega' : satomega,
-                'mag550': np.full(len(satAnom0), self.mag550)    
+                'mag550': np.full(len(satAnom0), self.mag550),
+                'nPlane' : np.full(len(satAnom0), self.nPlane)    
                }
-          )
+          )[1:]  # remove the first line, which was just a placeholder
 
+          # print(f'Constellation shell {self.label}: {len(self.Table)} satellites')
+          # print(self.Table)
           log.debug(f'Shell table: {len(self.Table)} -> {self.nSat}sat * {self.nPlane}planes = {self.nSat * self.nPlane} =?= {self.totSat}')
           return self.Table
      
@@ -249,18 +280,40 @@ class Constellation():
      '''
      def __init__(self, oneConstJS):
           for x in list(oneConstJS):
-              if x == 'shells':
-                   self.shells = [
-                        OneShell( oneConstJS.shells[s])
-                        for s in   oneConstJS.shells]
-              else:
-                   self.__dict__[x] = oneConstJS[x]
+
+               if x == "shells":
+                   self.shells = []
+                   for s in oneConstJS.shells:
+                        if not hasattr(oneConstJS.shells[s], 'totSat') or oneConstJS.shells[s].totSat is None or oneConstJS.shells[s].totSat <= 0:
+                             log.warning(f'Constellation {oneConstJS.code} shell {s} has no total satellite count - skipping')
+                             continue
+                        myOneShell = OneShell( oneConstJS.shells[s])
+                        if myOneShell is None:
+                             log.warning(f'Constellation {oneConstJS.code} shell {s} is empty - skipping')
+                             continue
+                        self.shells.append(myOneShell)
+               elif x == "name":
+                    self.name = oneConstJS[x]
+               elif x == "code":
+                    self.code = oneConstJS[x]
+
+               elif  x != "comment" and x != "total":
+                    if hasattr(oneConstJS[x], "totSat"): 
+                    # this is a shell
+                         self.shells = []
+                         myOneShell = OneShell( oneConstJS[x])
+                         if myOneShell is None:
+                              log.warning(f'Constellation {oneConstJS.code} shell {x} is empty - skipping')
+                              continue
+                         self.shells.append(myOneShell)
+               # else: continue
+
 
           self.totSat =  sum( s.totSat for s in self.shells)
           self.totShells = len( self.shells )
           self.ToC = (
                f'\n"{self.name}"\t {self.totSat} sat, {self.totShells} shells'+
-               f'\n-----------------------------------------------------------'
+               f'\n-------------------------------------------------------'
                )
 
           self.vintageTable = [[
@@ -281,7 +334,7 @@ class Constellation():
                msg += f'\ta= {s.alt}km \ti= {s.inc}deg'
           return msg
 
-#----------------------------------------------------------------------------
+#---------------------------------------------------------------------------- 
 class Constellations():
      '''define a metaConstellation, list of constellations
      Produced either from
@@ -301,18 +354,30 @@ class Constellations():
           self.byCode      = _Dict( { })
           for c in constJS:
                if type(c) == type(_Dict({})):
-                    self.byCode[c.code] = Constellation(c)
+                    myConst = Constellation(c)
+                    if myConst is None:
+                         log.warning(f'Constellation {c.code} is empty - skipping')
+                         continue
+                    self.byCode[c.code] = myConst
                else:
                     self.byCode[c.code] = c
 
           self.totSat = sum(  self.byCode[c].totSat for c in self.list   )
+          if self.totSat == 0:
+               log.warning(f'Constellation {self.name} has 0 satellites - skipping')
+               return None
+
+
+
           self.totShells = sum(  self.byCode[c].totShells for c in self.list   )
           self.totConst = len(self.list)
           
-          self.ToC =  '\n'.join( [ f'{c} :\t {self.byCode[c].ToC} ' for c in self.list ])
+          self.ToC = "\n==VVV=ToC CONSTELLATIONS=========================================VVV==\n"
+          self.ToC += '\n'.join( [ f'{c} :\t {self.byCode[c].ToC} ' for c in self.list ])
           self.ToC += f'\nTotal N={self.totSat} satellites'
           self.ToC += f'\nover  S={self.totShells} shells'
           self.ToC += f'\nin    C={self.totConst} Constellations'
+          self.ToC += "\n==^^^=ToC CONSTELLATIONS=========================================^^^==\n"
 
           #make vintage table
           self.vintageTable = []
@@ -348,6 +413,8 @@ def metaConstellation( cList, constFile='constellations.json'):
 
      if cList[0] == 'list':
          return allConstellations
+     if cList[0] == "all":
+          return allConstellations
 
 
      try:

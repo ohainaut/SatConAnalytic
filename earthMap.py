@@ -7,7 +7,9 @@ Overplot a possible realization of the satellites position.
 
 '''
 
-from html import parser
+import hashlib
+from tempfile import TemporaryDirectory
+from zipfile import BadZipFile
 import logging
 import argparse
 
@@ -15,21 +17,12 @@ import numpy as np
 import matplotlib
 matplotlib.use('Agg')  # to avoid Xdisplay issues in remote
 import matplotlib.pyplot as plt
-
-
-
-from mpl_toolkits.basemap import Basemap
-import matplotlib.pyplot as plt
 from pathlib import Path
-import numpy as np
-from astropy.table import  vstack
 
 import SatConAnalytic.conan as caLib
-import SatConAnalytic.conanplot as cpLib
-import SatConAnalytic.telescopes as telescopeLib
+import SatConAnalytic.constants as constants
 import SatConAnalytic.utils as utLib
-import SatConAnalytic.satDots as satDots
-import SatConAnalytic.constellations as constLib
+
 
 log = logging.getLogger('satcon')
 log.setLevel(logging.DEBUG)  
@@ -80,7 +73,111 @@ def create_argument_parser():
 #---------------------------------------------------------------------------
 #---------------------------------------------------------------------------
 #---------------------------------------------------------------------------
+def count_grid(shells, latitudes, ground_step, sky_step, sun_dec, limits):
+    """Return Sun elevation and expected counts indexed by HA, latitude, cutoff.
+
+    Hour angles run from 0 to 180 degrees inclusive. The other half follows
+    by reflection. Cutoffs must be decreasing and end at zero.
+    """
+    half = round(180 / ground_step)
+    if not np.isclose(half * ground_step, 180):
+        raise ValueError("ground_step must divide 180 degrees")
+    limits = np.asarray(limits, dtype=float)
+    if limits[-1] != 0 or np.any(np.diff(limits) >= 0):
+        raise ValueError("Use decreasing elevation limits ending at zero")
+    hours = np.arange(half + 1) * ground_step
+    sun_el = caLib.radec2elev(hours[:, None], sun_dec, np.asarray(latitudes))
+    counts = np.zeros((*sun_el.shape, len(limits)))
+    # Keep both azimuth endpoints to match the original integrateSat quadrature.
+    sky = caLib.fill_AzEl(sky_step).reshape(2, -1)
+    area = caLib.surface_El(sky[1], sky_step)
+    bands = np.searchsorted(-limits, -sky[1])
+    sin_sun = np.sin(np.radians(sun_dec))
+    cos_sun = np.cos(np.radians(sun_dec))
+    radius = constants.earthRadius
+    period = 2 * half
+    stride = period + 1
+    # Shells at the same altitude share distance, projection and shadow.
+    by_altitude = {}
+    for shell in shells:
+        by_altitude.setdefault(shell.alt, []).append(shell)
+
+    for column, latitude in enumerate(latitudes):
+        night = sun_el[:, column] < 0
+        if not night.any():
+            continue
+        changes = np.zeros((len(limits), stride))
+        for altitude, group in by_altitude.items():
+            alpha, delta, distance, incidence = caLib.AltAz2Delta(latitude, altitude, sky)
+            density = np.zeros_like(delta)
+            for shell in group:
+                density += caLib.satNumDensity_0(delta, shell.inc, shell.totSat)
+            valid = density > 0
+            if not valid.any():
+                continue
+            r = radius + altitude
+            weight = density[valid] * area[valid] * (distance[valid] / r)**2 / incidence[valid]
+            latitude_rad = np.radians(delta[valid])
+            # Cylindrical shadow: illuminated iff cos(HA + alpha) >= boundary.
+            boundary = (-np.sqrt(1 - (radius / r)**2) - sin_sun * np.sin(latitude_rad)) / (
+                cos_sun * np.cos(latitude_rad))
+            band = bands[valid]
+            always = boundary <= -1
+            changes[:, 0] += np.bincount(band[always], weights=weight[always],
+                                         minlength=len(limits))
+            partial = (boundary > -1) & (boundary <= 1)
+            center = -alpha[valid][partial] / ground_step
+            width = np.degrees(np.arccos(boundary[partial])) / ground_step
+            # Include grazing rays. Split wrapped intervals at the zero meridian.
+            first = np.ceil(center - width - 1e-10).astype(int)
+            stop = np.floor(center + width + 1e-10).astype(int) + 1
+            offset = band[partial] * stride
+            weights = weight[partial]
+            wraps = first // period != stop // period
+            changes[:, 0] += np.bincount(band[partial][wraps], weights=weights[wraps],
+                                         minlength=len(limits))
+            for indices, sign in ((first, 1), (stop, -1)):
+                events = np.bincount(offset + indices % period, weights=weights,
+                                     minlength=changes.size)
+                changes += sign * events.reshape(changes.shape)
+
+        # First integrate along longitude, then from zenith down through the bands.
+        row = changes[:, :half + 1].cumsum(axis=1).cumsum(axis=0).T
+        row[np.abs(row) < 1e-9] = 0
+        counts[night, column] = row[night]
+    return sun_el, counts
+
+
+def cached_grid(directory, shells, latitudes, ground_step, sky_step, sun_dec, limits):
+    """Cache all cuts together, independent of plotting options and Sun longitude."""
+    geometry = [(float(s.alt), float(s.inc), float(s.totSat)) for s in shells]
+    key = repr((geometry, latitudes.tolist(), ground_step, sky_step, sun_dec,
+                limits.tolist(), constants.earthRadius)).encode()
+    digest = hashlib.sha256(key).hexdigest()[:24]
+    path = directory / f'intervals-v1-{digest}.npz'
+    shape = (round(180 / ground_step) + 1, len(latitudes))
+    if path.exists():
+        try:
+            with np.load(path, allow_pickle=False) as data:
+                sun, counts = data['sun'], data['counts']
+            if sun.shape == shape and counts.shape == (*shape, len(limits)):
+                log.info('Using %s', path)
+                return sun, counts
+        except (OSError, ValueError, KeyError, EOFError, BadZipFile):
+            log.warning('Rebuilding unreadable cache %s', path)
+
+    sun, counts = count_grid(shells, latitudes, ground_step, sky_step, sun_dec, limits)
+    with TemporaryDirectory(dir=directory) as tmp:
+        pending = Path(tmp) / path.name
+        np.savez(pending, sun=sun, counts=counts)
+        pending.replace(path)
+    return sun, counts
+
+
 def main(args=None):
+    from mpl_toolkits.basemap import Basemap
+    import SatConAnalytic.constellations as constLib
+
     """Main function to run the Earth map plotting"""
 
     #===== CONFIG ===========================================================
@@ -119,22 +216,6 @@ def main(args=None):
     Long       = np.arange( 0., 180.5, groundStep)
             # ONLY half the longitudes - this is symmetric
 
-    fillLat, fillLong = np.meshgrid(Lat, Long)
-    fillSatCount      = np.zeros(  (len(Long),len(Lat),len(elLim) ) )
-    fillSatObsCount   = np.zeros(  (len(Long),len(Lat),len(elLim) ) )
-    fillSunElev       = np.zeros(  (len(Long),len(Lat) ) )
-
-    log.debug(f'Len Lat: {len(Lat)}, Long {len(Long)}')
-    log.debug(f'Shape: {fillLat.shape}, {fillLong.shape}')
-    log.debug(f'storage: {fillSatCount.shape}')
-    log.debug(f'elev:     {fillSunElev.shape}')
-
-
-    # sky at the considered location:
-    AzEl = caLib.fill_AzEl(skyStep)        
-
-
-    #===========================================================================
     # CONSTELLATIONS
     #===========================================================================
     log.info('=====CONSTELLATIONS==================================')
@@ -143,121 +224,20 @@ def main(args=None):
     log.debug(f'Found constellations:\n{CONSTELLATIONS.ToC}')
     log.info(f'Constellations: {CONSTELLATIONS.totSat} satellites in {CONSTELLATIONS.totShells} shells.')
 
-    # assemble folder name and make sure it exists 
-    dirName = f'MAP_{myargs.constellations}_{int(sunDelta)}'
-    Path(dirName).mkdir(parents=True, exist_ok=True)
+    directory = Path(f"MAP_{myargs.constellations}_{int(sunDelta)}")
+    directory.mkdir(parents=True, exist_ok=True)
+    fillSunElev, fillSatCount = cached_grid(
+        directory, CONSTELLATIONS.shells, Lat, groundStep, skyStep, sunDelta, elLim)
 
-    # Scan the Earth
-    try: # do we already have the files?
-        fillLong        = np.reshape(np.fromfile(dirName+'/fillLong.dat'),     (len(Long), len(Lat)) )
-        fillLat         = np.reshape(np.fromfile(dirName+'/fillLat.dat'),      (len(Long), len(Lat)) )
-        fillSunElev     = np.reshape(np.fromfile(dirName+'/fillSunElev.dat'),  (len(Long), len(Lat)) )
-        fillSatCount    = np.reshape(np.fromfile(dirName+'/fillSatCount.dat'), (len(Long), len(Lat), len(elLim)) )
-        #TBF# fillSatObsCount = np.reshape(np.fromfile(dirName+'/fillSatObs.dat'),   (len(Long), len(Lat), len(elLim)) )
-
-        log.info(f'Found cached results in {dirName}/fill*.dat; reusing them to plot the map. Remove the directory {dirName} and its content to reset the cache and re-run the calculation.')   
-
-
-    except: # no... recompute everything
-
-        sunElMax = -999. # init the maximum sun elevation 
-                        # for which no satellites are visible.
-                        # We can skip calculation below that limit
-
-        idxLg = np.indices( fillLong.shape )[0].flatten()
-        idxLt = np.indices( fillLong.shape )[1].flatten()
-        long0 = 999.
-
-        for iii in range(len(idxLg)):
-            myLong = fillLong[idxLg[iii],idxLt[iii]]
-            myLat  = fillLat[idxLg[iii],idxLt[iii]]
-
-            # console output
-            if myLong != long0: # new line
-                long0 = myLong
-                print(f'\n{myLong:03.0f}:', end="")
-
-
-            # sun elevation at this observatory
-            sunHA = (myLong - sunAlpha)%360.
-            sunAz,sunEl = caLib.radec2azel(sunHA, sunDelta, myLat)
-            fillSunElev[idxLg[iii],idxLt[iii]]  = sunEl
-        
-
-            # init arrays with the various results; same array geometry as AzEl 
-            densSatAll = np.zeros_like(AzEl[0]) # density of satellites     (all sat)
-            elCount    = np.zeros_like(elLim )
-
-
-            if sunEl < 0. and sunEl >= sunElMax: 
-                # it's worth computing the full satellite distribution
-
-                # Scan the constellation shells
-                for myShell in CONSTELLATIONS.shells:                 
-                    # model the shell
-                    densSi, _, _ =  myShell.modelOneShell(AzEl,myLat, sunHA,sunDelta )
-                
-                    # all sat:
-                    densSatAll += densSi
-
-                # integrate density -> satellite counts
-                elCount = caLib.integrateSat(elLim,AzEl,densSatAll)
-                fillSatCount[idxLg[iii],idxLt[iii]] = elCount
-
-                maxElCount = max(elCount)
-                if maxElCount == 0.:  # not a single satellite
-                    sunElMax = sunEl    # this is the new limit for sunEl
-
-                    print('.', end="")
-                elif maxElCount <= 10.:
-                    print('+', end="")
-                elif maxElCount <= 100.:
-                    print('o', end="")
-                elif maxElCount <= 1000.:
-                    print('O', end="")
-                else:
-                    print('X', end="")
-
-                #<- finished scan of the Earth
-            else:
-                print('-', end="")
-
-        print()
-        # save the results to file.
-        fillLong.tofile(       dirName+'/fillLong.dat')
-        fillLat.tofile(        dirName+'/fillLat.dat')
-        fillSatCount.tofile(   dirName+'/fillSatCount.dat')
-        fillSunElev.tofile(    dirName+'/fillSunElev.dat')
-
-
-        log.info(f'Finished scan of the Earth. Results saved in {dirName}/fill*.dat')
-        log.info(f'If you want to re-run the calculation, remove the directory {dirName} and its content to reset the cache.')
-
-        #<- finished full re-calculation
-
-
-
-
-    log.info('====CONVERSIONS================================')
-
-    # reshape output for map:
-    # duplicate each point of the half-map to get full map coverage
-    plotLat    = Lat
-    plotLong   = np.append(- Long[::-1], Long )
-    fillPlotLat, fillPlotLong = np.meshgrid(plotLat, plotLong)
-    fillPlotSunElev           = np.concat( [fillSunElev, fillSunElev[::-1,:]] )
-    fillPlotSatCount          = np.concat( [fillSatCount,  fillSatCount[::-1,:,:] ])
-
-
-    # adjust the position of the sun according to the input sunAlpha
-    sunAlphaNew = (sunAlpha + float(myargs.sunAlpha))%360. # [deg], solar time UT
-    sunAlphaStep = int(sunAlphaNew / groundStep + 0.5)
-    print(f'sunAlpha: {sunAlpha:.1f} -> {sunAlphaNew:.1f} (step {sunAlphaStep})')   
-
-    # shift the maps by the corresponding number of steps
-    fillPlotSunElev = np.roll(fillPlotSunElev, sunAlphaStep, axis=0)
-    fillPlotSatCount = np.roll(fillPlotSatCount, sunAlphaStep, axis=0)
-
+    # Preserve the original midnight-centred longitude convention. Wrap only
+    # unique meridians, then close the plot at +180 without a duplicated centre.
+    plotLong = np.arange(-180., 180. + groundStep / 2, groundStep)
+    fillPlotLat, fillPlotLong = np.meshgrid(Lat, plotLong)
+    half = len(Long) - 1
+    shift = int((float(myargs.sunAlpha) % 360) / groundStep + 0.5)
+    index = np.abs((np.arange(len(plotLong)) - shift + half) % (2 * half) - half)
+    fillPlotSunElev = fillSunElev[index]
+    fillPlotSatCount = fillSatCount[index]
 
     # which elevation cutoff to plot
     elevCut = list(elLim).index(  float(myargs.elevCut))
@@ -287,7 +267,7 @@ def main(args=None):
     # Plot satellite counts
     if 1:
         log.info('Plotting satellite contours...')
-        mymax = np.amax(plotIt)
+        mymax = max(float(np.amax(plotIt)), 0.0)
         levels = np.linspace(-1.,mymax,100)
         cmap = 'inferno'
         cs = plt.contourf(xpt,ypt,plotIt, 
@@ -298,23 +278,10 @@ def main(args=None):
 
         # beautify color bar
         cbar = m.colorbar(cs,location='bottom',pad="5%")
-        if myargs.log:
-            clevels = np.arange(0., 
-                            int( mymax + 1. ),
-                            int(mymax -1.)/5)
-            clevels = clevels[ clevels < mymax ]
-            clabel = [ f'{10.**l:.0f}' for l in clevels]
-
-        else:
-            clevels = np.arange(0., 
-                            10.**(int(np.log10( mymax )))*9.,
-                            10.**(int(np.log10( mymax )-1.)))
-            clevels = clevels[ clevels < mymax ]
-            clabel = [ f'{l:.0f}' for l in clevels]
-
-        while len(clevels) > 20:
-            clevels = clevels[::2]
-            clabel = clabel[::2]
+        lower = -1. if myargs.log else 0.
+        clevels = np.linspace(lower, mymax, 9) if mymax > lower else [lower]
+        tick_counts = 10.**np.asarray(clevels) - 0.1 if myargs.log else clevels
+        clabel = [f'{max(0., value):.3g}' for value in tick_counts]
 
         cbar.set_ticks(clevels)
         cbar.set_ticklabels(clabel)
@@ -340,6 +307,8 @@ def main(args=None):
 
     # Discrete satellites
     if myargs.dots:
+        from astropy.table import vstack
+        import SatConAnalytic.satDots as satDots
         log.info('Plotting satellite dots...')
         SAT =  vstack(
             [ myShell.orbitalElementsTable() for myShell in CONSTELLATIONS.shells]
@@ -359,16 +328,17 @@ def main(args=None):
     m.drawcoastlines(linewidth=0.5, color='g')# Sun and twilights
     m.drawparallels( np.arange(-80,81,20), color='g', linewidth=0.5)
 
-    title = (f'Constellation: {"".join(CONSTELLATIONS.name.split("\n"))} '+
+    constellation_name = "".join(CONSTELLATIONS.name.splitlines())
+    title = (f'Constellation: {constellation_name} '+
              f'({CONSTELLATIONS.totSat:.0f} sat.)'+
-             u' - Sun: $\delta=$'+f'{sunDelta:.0f}'+u'$^o$')
+             r' - Sun: $\delta=$'+f'{sunDelta:.0f}'+u'$^o$')
     plt.title(title)
 
 
 
-    plt.savefig( dirName + f'/satObs_{myargs.elevCut}{myargs.outputformat}')
+    plt.savefig(directory / f'satObs_{myargs.elevCut}{myargs.outputformat}')
     plt.savefig( 'w.png')
-    print(f'Figure in {dirName}/satObs_{myargs.elevCut}{myargs.outputformat}')
+    print(f'Figure in {directory}/satObs_{myargs.elevCut}{myargs.outputformat}')
 
 
 
